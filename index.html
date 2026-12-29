@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#f59e0b" />
+  <title>Ajedrez Star · SFX, Chat y P2P</title>
+  <style>
+    :root {
+      --bg: #0b0f17; --panel: #131a26; --text: #f3f6fb; --muted: #94a3b8;
+      --accent: #f59e0b; --light-sq: #2a364d; --dark-sq: #141c2b;
+      --last-move: rgba(245, 158, 11, 0.28);
+      --check-bg: radial-gradient(circle, rgba(239,68,68,.85) 0%, rgba(185,28,28,.35) 70%, transparent 100%);
+    }
+    [data-theme="nebula"] {
+      --bg: #080c18; --panel: #101830; --accent: #38bdf8;
+      --light-sq: #22345e; --dark-sq: #0d152b; --last-move: rgba(56, 189, 248, 0.28);
+    }
+    [data-theme="wood"] {
+      --bg: #1a120d; --panel: #2b1e16; --accent: #eab308;
+      --light-sq: #d2ae86; --dark-sq: #765339; --last-move: rgba(234, 179, 8, 0.35);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text);
+      display: flex; flex-direction: column; gap: 10px; padding: 12px; min-height: 100dvh;
+    }
+    .topbar, .panel, .room-bar, .view {
+      width: min(100%, 560px); margin: 0 auto;
+      background: var(--panel); border: 1px solid rgba(255,255,255,.09);
+      border-radius: 14px; padding: 10px 12px;
+    }
+    .topbar, .panel, .room-bar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; }
+    .brand-badge { color: var(--accent); font-size: 1.15rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .pill {
+      padding: 3px 8px; border-radius: 999px;
+      background: rgba(245,158,11,.16); color: var(--accent); font-weight: 700; font-size: .76rem;
+    }
+    .tabs {
+      width: min(100%, 560px); margin: 0 auto;
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    }
+    .tab-btn.active { background: var(--accent); color: #0b0f17; border: none; font-weight: 800; }
+    .view { display: none; }
+    .view.active { display: block; }
+
+    .board {
+      width: 100%; aspect-ratio: 1 / 1; display: grid;
+      grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+      border-radius: 12px; overflow: hidden; border: 2px solid var(--accent);
+      touch-action: manipulation;
+    }
+    .sq { position: relative; display: grid; place-items: center; cursor: pointer; user-select: none; }
+    .sq.light { background: var(--light-sq); }
+    .sq.dark { background: var(--dark-sq); }
+    .sq.last::before { content: ""; position: absolute; inset: 0; background: var(--last-move); pointer-events: none; }
+    .sq.selected { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 2; }
+    .sq.in-check::after { content: ""; position: absolute; inset: 0; background: var(--check-bg); pointer-events: none; }
+    .sq.legal::after {
+      content: ""; width: 28%; height: 28%; border-radius: 50%;
+      background: rgba(255,255,255,.45); position: absolute; pointer-events: none; z-index: 3;
+    }
+    .sq.legal.has-piece::after {
+      width: 82%; height: 82%; background: transparent; border: 4px solid rgba(255,255,255,.48);
+    }
+    .piece { width: 86%; height: 86%; z-index: 2; pointer-events: none; }
+
+    .list { display: grid; gap: 8px; margin-top: 10px; }
+    .card-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px; border-radius: 10px; background: rgba(255,255,255,.04);
+      border: 1px solid rgba(255,255,255,.08);
+    }
+    .chat-box {
+      height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+      padding: 10px; border-radius: 10px; background: rgba(0,0,0,.25);
+      border: 1px solid rgba(255,255,255,.08); margin: 10px 0;
+    }
+    .msg {
+      padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,.06);
+      font-size: .86rem; line-height: 1.35; word-break: break-word;
+    }
+    .msg.mine { background: rgba(245,158,11,.18); border: 1px solid rgba(245,158,11,.35); align-self: flex-end; }
+    .msg-meta { font-size: .72rem; color: var(--muted); margin-bottom: 2px; }
+    .chat-form { display: flex; gap: 6px; }
+    .chat-form input { flex: 1; }
+    .muted { color: var(--muted); font-size: .8rem; }
+
+    button, select, input, textarea {
+      background: rgba(255,255,255,.06); color: var(--text);
+      border: 1px solid rgba(255,255,255,.16); border-radius: 9px;
+      padding: 8px 10px; font-size: .86rem;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--accent); color: #0b0f17; border: none; font-weight: 800; }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,.75);
+      display: none; place-items: center; z-index: 50; padding: 16px;
+    }
+    .modal-backdrop.open { display: grid; }
+    .modal {
+      background: var(--panel); border: 2px solid var(--accent);
+      border-radius: 14px; padding: 16px; width: min(92vw, 420px); display: grid; gap: 10px;
+    }
+    textarea { width: 100%; min-height: 110px; font-family: ui-monospace, monospace; font-size: .78rem; }
+    .promo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .promo-btn { padding: 8px; aspect-ratio: 1 / 1; display: grid; place-items: center; }
+    .promo-btn svg { width: 88%; height: 88%; }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand"><span class="brand-badge">☾★</span><span>Ajedrez Star</span></div>
+    <div class="controls">
+      <button id="sfxBtn" title="Activar o silenciar sonido">SFX: ON</button>
+      <button id="openProfileBtn" class="primary">Perfil: <span id="navAlias">Invitado</span></button>
+      <select id="themeSelect" aria-label="Tema">
+        <option value="obsidian">Obsidiana Ámbar</option>
+        <option value="nebula">Nebulosa Star</option>
+        <option value="wood">Madera Clásica</option>
+      </select>
+    </div>
+  </header>
+
+  <div class="room-bar">
+    <div>
+      <span class="pill" id="netPill">Modo local</span>
+      <span id="roomLabel" class="muted">Sin sala activa</span>
+    </div>
+    <div class="controls">
+      <select id="modeSelect" aria-label="Modo">
+        <option value="bot">Vs Computadora</option>
+        <option value="local">Local 2J</option>
+        <option value="invite">Invitación 1-a-1</option>
+      </select>
+      <button id="inviteBtn">Invitar</button>
+    </div>
+  </div>
+
+  <nav class="tabs" aria-label="Secciones">
+    <button class="tab-btn active" data-tab="boardView">Tablero</button>
+    <button class="tab-btn" data-tab="chatView">Chat P2P</button>
+    <button class="tab-btn" data-tab="communityView">Comunidad</button>
+    <button class="tab-btn" data-tab="rankingView">Ranking</button>
+  </nav>
+
+  <section id="boardView" class="view active" style="padding:0; border:none; background:transparent;">
+    <div id="board" class="board" aria-label="Tablero de Ajedrez Star"></div>
+    <div class="panel" style="margin-top:10px;">
+      <div>
+        <div id="statusText" style="font-weight:700;">Turno: Blancas</div>
+        <div id="subStatus" class="muted">Logros: 0 · Pts: 0</div>
+      </div>
+      <div class="controls">
+        <button id="resetBtn">Reiniciar</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="chatView" class="view">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div>
+        <strong>Sala de Chat y Mensajes P2P</strong>
+        <div id="p2pStatus" class="muted">Canal: Local / Sala · P2P: desconectado</div>
+      </div>
+      <div class="controls">
+        <button id="p2pOfferBtn">Crear oferta P2P</button>
+        <button id="p2pAnswerBtn">Responder P2P</button>
+      </div>
+    </div>
+    <div id="chatBox" class="chat-box" aria-live="polite"></div>
+    <form id="chatForm" class="chat-form">
+      <input id="chatInput" maxlength="240" placeholder="Escribe un mensaje..." autocomplete="off" />
+      <button type="submit" class="primary">Enviar</button>
+    </form>
+  </section>
+
+  <section id="communityView" class="view">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div>
+        <strong>Comunidad</strong>
+        <div class="muted">Salas abiertas para jugar con otra persona</div>
+      </div>
+      <button id="publishLobbyBtn" class="primary">Publicar sala</button>
+    </div>
+    <div id="lobbyList" class="list"></div>
+  </section>
+
+  <section id="rankingView" class="view">
+    <strong>Ranking por Logros</strong>
+    <div class="muted">Puntos por logros y victorias</div>
+    <div id="rankingList" class="list"></div>
+  </section>
+
+  <div id="profileModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <strong>Perfil de Jugador</strong>
+      <label class="muted">Alias</label>
+      <input id="profileAlias" maxlength="20" placeholder="Ej. MaestroLuna" />
+      <label class="muted">Insignia</label>
+      <select id="profileBadge">
+        <option value="☾★">☾★ Luna y Estrella</option>
+        <option value="⚡">⚡ Rayo del Caballo</option>
+        <option value="✺">✺ Estrella Mayor</option>
+        <option value="❖">❖ Constelación</option>
+      </select>
+      <div class="controls" style="justify-content:flex-end;">
+        <button id="profileCancelBtn">Cerrar</button>
+        <button id="profileSaveBtn" class="primary">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="promoModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <strong>Coronación estelar</strong>
+      <div id="promoOptions" class="promo-grid"></div>
+    </div>
+  </div>
+
+  <div id="p2pModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <strong id="p2pModalTitle">Enlace P2P directo</strong>
+      <span id="p2pModalHint" class="muted">Copia o pega el paquete SDP para enlazar dos dispositivos.</span>
+      <textarea id="p2pLocalSdp" readonly placeholder="SDP local..."></textarea>
+      <textarea id="p2pRemoteSdp" placeholder="Pega aquí el SDP remoto..."></textarea>
+      <div class="controls" style="justify-content:flex-end;">
+        <button id="p2pCopyBtn">Copiar local</button>
+        <button id="p2pApplyBtn" class="primary">Conectar</button>
+        <button id="p2pCloseBtn">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+// SOLO PARA DESARROLLADOR: completa estos valores antes de publicar en línea.
+    const SERVER_CONFIG = {
+      apiKey: "",
+      authDomain: "",
+      databaseURL: "",
+      projectId: ""
+    };
+
+    const ACH_POINTS = {
+      first_capture: 10, lightning_knight: 25, star_promotion: 30, star_castle: 20, first_checkmate: 60
+    };
+
+    // --- Efectos de sonido (Web Audio API) ---
+    const SFX = (() => {
+      let ctx = null;
+      let enabled = localStorage.getItem("star_chess_sfx") !== "off";
+
+      function ensureCtx() {
+        if (!enabled) return null;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        if (!ctx) ctx = new AudioCtx();
+        if (ctx.state === "suspended") ctx.resume().catch(() => {});
+        return ctx;
+      }
+
+      function tone(freq, duration = 0.09, type = "triangle", gainPeak = 0.14, delay = 0) {
+        const c = ensureCtx();
+        if (!c) return;
+        const t0 = c.currentTime + delay;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(gainPeak, t0 + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+        osc.connect(gain).connect(c.destination);
+        osc.start(t0);
+        osc.stop(t0 + duration + 0.02);
+      }
+
+      return {
+        unlock: () => ensureCtx(),
+        isEnabled: () => enabled,
+        toggle: () => {
+          enabled = !enabled;
+          localStorage.setItem("star_chess_sfx", enabled ? "on" : "off");
+          if (enabled) tone(587, 0.08, "sine", 0.1);
+          return enabled;
+        },
+        play(kind) {
+          if (!enabled) return;
+          if (kind === "move") tone(330, 0.07, "triangle", 0.12);
+          else if (kind === "capture") { tone(210, 0.11, "sawtooth", 0.12); tone(140, 0.08, "square", 0.07, 0.04); }
+          else if (kind === "castle") { tone(392, 0.08, "triangle", 0.11); tone(523, 0.09, "triangle", 0.11, 0.07); }
+          else if (kind === "promote") { [523, 659, 784].forEach((f, i) => tone(f, 0.1, "sine", 0.12, i * 0.06)); }
+          else if (kind === "check") { tone(740, 0.09, "sawtooth", 0.11); tone(554, 0.14, "sawtooth", 0.11, 0.08); }
+          else if (kind === "end") { [440, 392, 349, 262].forEach((f, i) => tone(f, 0.16, "triangle", 0.12, i * 0.11)); }
+          else if (kind === "chat") { tone(660, 0.06, "sine", 0.08); tone(880, 0.07, "sine", 0.08, 0.055); }
+        }
+      };
+    })();
+    window.addEventListener("pointerdown", () => SFX.unlock(), { once: true });
+
+    const getPieceSVG = (code) => {
+      const isWhite = code[0] === "w", type = code[1];
+      const fill = isWhite ? "#f8fafc" : "#1e293b";
+      const stroke = isWhite ? "#0f172a" : "#f59e0b";
+      const accent = isWhite ? "#f59e0b" : "#38bdf8";
+      const shapes = {
+        K: `<path d="M22 86h56v-7c0-6-5-10-12-10H34c-7 0-12 4-12 10v7z" fill="${fill}" stroke="${stroke}" stroke-width="4"/><path d="M31 69l4-26h30l4 26z" fill="${fill}" stroke="${stroke}" stroke-width="4"/><path d="M56 12a16 16 0 1 0 11 27 12.5 12.5 0 1 1-11-27z" fill="${accent}" stroke="${stroke}" stroke-width="2.5"/><polygon points="64,17 66.2,22.2 71.8,22.6 67.5,26.2 68.9,31.6 64,28.7 59.1,31.6 60.5,26.2 56.2,22.6 61.8,22.2" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>`,
+        Q: `<path d="M20 86h60v-8c0-6-5-10-12-10H32c-7 0-12 4-12 10v8z" fill="${fill}" stroke="${stroke}" stroke-width="4"/><polygon points="50,12 56,30 74,24 63,40 78,52 60,54 50,70 40,54 22,52 37,40 26,24 44,30" fill="${fill}" stroke="${stroke}" stroke-width="3.5"/><circle cx="50" cy="40" r="8" fill="${accent}" stroke="${stroke}" stroke-width="2"/>`,
+        R: `<path d="M22 86h56v-9H22v9zm6-9l3-33h38l3 33H28zm-4-33V24h10v8h11v-8h10v8h11v-8h10v20H24z" fill="${fill}" stroke="${stroke}" stroke-width="3.8" stroke-linejoin="round"/><polygon points="50,48 56,57 65,60 56,63 50,72 44,63 35,60 44,57" fill="${accent}" stroke="${stroke}" stroke-width="1.6"/>`,
+        B: `<path d="M24 86h52v-8c0-5-4-8-10-8H34c-6 0-10 3-10 8v8z" fill="${fill}" stroke="${stroke}" stroke-width="4"/><path d="M50 18c-14 14-18 28-14 42l5 10h18l5-10c4-14 0-28-14-42z" fill="${fill}" stroke="${stroke}" stroke-width="4"/><circle cx="50" cy="14" r="5" fill="${accent}" stroke="${stroke}" stroke-width="2.2"/><polygon points="50,33 53,43 63,46 53,49 50,59 47,49 37,46 47,43" fill="${accent}" stroke="${stroke}" stroke-width="1.4"/>`,
+        N: `<path d="M22 86h56v-8c0-5-4-8-10-8H32c-6 0-10 3-10 8v8z" fill="${fill}" stroke="${stroke}" stroke-width="4"/><path d="M31 70c0-15 6-26 14-35l-9-8 4-9 13 6c11 4 19 14 21 26l-10 4-6-6c-4 6-6 13-6 22H31z" fill="${fill}" stroke="${stroke}" stroke-width="4" stroke-linejoin="round"/><polygon points="52,27 40,46 49,46 44,63 60,41 51,41" fill="${accent}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/>`,
+        P: `<path d="M26 86h48v-7c0-6-5-10-12-10H38c-7 0-12 4-12 10v7z" fill="${fill}" stroke="${stroke}" stroke-width="4"/><path d="M38 69l4-20h16l4 20H38z" fill="${fill}" stroke="${stroke}" stroke-width="3.8"/><circle cx="50" cy="34" r="14" fill="${fill}" stroke="${stroke}" stroke-width="4"/><polygon points="50,23 53,31 61,34 53,37 50,45 47,37 39,34 47,31" fill="${accent}" stroke="${stroke}" stroke-width="1.3"/>`
+      };
+      return `<svg class="piece" viewBox="0 0 100 100" aria-hidden="true">${shapes[type]}</svg>`;
+    };
+
+    const createInitialBoard = () => [
+      ["bR","bN","bB","bQ","bK","bB","bN","bR"],
+      ["bP","bP","bP","bP","bP","bP","bP","bP"],
+      [null,null,null,null,null,null,null,null],
+      [null,null,null,null,null,null,null,null],
+      [null,null,null,null,null,null,null,null],
+      [null,null,null,null,null,null,null,null],
+      ["wP","wP","wP","wP","wP","wP","wP","wP"],
+      ["wR","wN","wB","wQ","wK","wB","wN","wR"]
+    ];
+
+    const fallbackUid = localStorage.getItem("star_chess_uid") || (() => {
+      const id = "L-" + Math.random().toString(36).slice(2, 9);
+      localStorage.setItem("star_chess_uid", id);
+      return id;
+    })();
+
+    let profile = JSON.parse(localStorage.getItem("star_chess_profile") || "null") || {
+      uid: fallbackUid, alias: "Invitado", badge: "☾★", achievements: [], wins: 0
+    };
+
+    const freshGameState = () => ({
+      board: createInitialBoard(), turn: "w", selected: null, legalTargets: [],
+      enPassant: null, castling: { wK: true, wQ: true, bK: true, bQ: true },
+      lastMove: null, gameOver: false, drawReason: null, halfmoveClock: 0, positionCounts: {}, moveSeq: 0
+    });
+
+    let game = freshGameState();
+    let roomCode = null, myColor = null, lobby = [], ranking = [], messages = [];
+    let fbCtx = null, authUid = null, chatUnsub = null;
+
+    // --- Canal local entre pestañas + P2P WebRTC ---
+    const bc = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("star_chess_chat") : null;
+    let pc = null, dc = null, p2pRole = null, p2pConnected = false;
+    const seenMsgIds = new Set();
+
+    const calcPoints = (p) => (p.achievements || []).reduce((s, id) => s + (ACH_POINTS[id] || 10), 0) + (p.wins || 0) * 40;
+
+    function saveProfileLocal() {
+      localStorage.setItem("star_chess_profile", JSON.stringify(profile));
+      document.getElementById("navAlias").textContent = `${profile.badge} ${profile.alias}`;
+    }
+
+    async function syncProfileCloud() {
+      saveProfileLocal();
+      if (!fbCtx || !authUid) return;
+      await fbCtx.set(fbCtx.ref(fbCtx.db, `star_chess_profiles/${authUid}`), {
+        alias: profile.alias, badge: profile.badge, achievements: profile.achievements,
+        wins: profile.wins || 0, points: calcPoints(profile), updatedAt: Date.now()
+      });
+    }
+
+    function unlock(id) {
+      if (!profile.achievements.includes(id)) {
+        profile.achievements.push(id);
+        syncProfileCloud().catch(() => {});
+      }
+    }
+
+    const inBounds = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
+    const enemy = (color) => (color === "w" ? "b" : "w");
+    const cloneBoard = (b) => b.map((row) => [...row]);
+
+    function findKing(board, color) {
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (board[r][c] === color + "K") return { r, c };
+      return null;
+    }
+
+    function isSquareAttacked(board, targetR, targetC, byColor) {
+      const pawnDir = byColor === "w" ? -1 : 1, pr = targetR - pawnDir;
+      if (inBounds(pr, targetC - 1) && board[pr][targetC - 1] === byColor + "P") return true;
+      if (inBounds(pr, targetC + 1) && board[pr][targetC + 1] === byColor + "P") return true;
+      for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+        const nr = targetR + dr, nc = targetC + dc;
+        if (inBounds(nr, nc) && board[nr][nc] === byColor + "N") return true;
+      }
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        if (!dr && !dc) continue;
+        const nr = targetR + dr, nc = targetC + dc;
+        if (inBounds(nr, nc) && board[nr][nc] === byColor + "K") return true;
+      }
+      for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]]) {
+        const isDiag = dr !== 0 && dc !== 0;
+        let nr = targetR + dr, nc = targetC + dc;
+        while (inBounds(nr, nc)) {
+          const p = board[nr][nc];
+          if (p) {
+            if (p[0] === byColor && ((isDiag && (p[1] === "B" || p[1] === "Q")) || (!isDiag && (p[1] === "R" || p[1] === "Q")))) return true;
+            break;
+          }
+          nr += dr; nc += dc;
+        }
+      }
+      return false;
+    }
+
+    const isInCheck = (board, color) => {
+      const k = findKing(board, color);
+      return k ? isSquareAttacked(board, k.r, k.c, enemy(color)) : false;
+    };
+
+function getPseudoMoves(board, r, c, enPassant, castling) {
+      const piece = board[r][c];
+      if (!piece) return [];
+      const color = piece[0], type = piece[1], moves = [];
+      const push = (nr, nc, extra = {}) => {
+        if (!inBounds(nr, nc)) return;
+        const t = board[nr][nc];
+        if (!t || t[0] !== color) moves.push({ fromR: r, fromC: c, toR: nr, toC: nc, ...extra });
+      };
+      if (type === "P") {
+        const dir = color === "w" ? -1 : 1, start = color === "w" ? 6 : 1, promo = color === "w" ? 0 : 7;
+        if (inBounds(r + dir, c) && !board[r + dir][c]) {
+          moves.push({ fromR: r, fromC: c, toR: r + dir, toC: c, promo: r + dir === promo });
+          if (r === start && !board[r + dir * 2][c]) moves.push({ fromR: r, fromC: c, toR: r + dir * 2, toC: c, doublePawn: true });
+        }
+        for (const dc of [-1, 1]) {
+          const nr = r + dir, nc = c + dc;
+          if (!inBounds(nr, nc)) continue;
+          const t = board[nr][nc];
+          if (t && t[0] !== color) moves.push({ fromR: r, fromC: c, toR: nr, toC: nc, promo: nr === promo });
+          else if (enPassant && enPassant.r === nr && enPassant.c === nc) moves.push({ fromR: r, fromC: c, toR: nr, toC: nc, enPassant: true });
+        }
+      } else if (type === "N") {
+        for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) push(r + dr, c + dc);
+      } else if (type === "B" || type === "R" || type === "Q") {
+        const dirs = [];
+        if (type !== "R") dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+        if (type !== "B") dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+        for (const [dr, dc] of dirs) {
+          let nr = r + dr, nc = c + dc;
+          while (inBounds(nr, nc)) {
+            const t = board[nr][nc];
+            if (!t) moves.push({ fromR: r, fromC: c, toR: nr, toC: nc });
+            else { if (t[0] !== color) moves.push({ fromR: r, fromC: c, toR: nr, toC: nc }); break; }
+            nr += dr; nc += dc;
+          }
+        }
+      } else if (type === "K") {
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if (dr || dc) push(r + dr, c + dc);
+        const row = color === "w" ? 7 : 0;
+        if (r === row && c === 4 && !isInCheck(board, color)) {
+          if (castling[color + "K"] && !board[row][5] && !board[row][6] && board[row][7] === color + "R" &&
+              !isSquareAttacked(board, row, 5, enemy(color)) && !isSquareAttacked(board, row, 6, enemy(color))) moves.push({ fromR: r, fromC: c, toR: row, toC: 6, castle: "K" });
+          if (castling[color + "Q"] && !board[row][3] && !board[row][2] && !board[row][1] && board[row][0] === color + "R" &&
+              !isSquareAttacked(board, row, 3, enemy(color)) && !isSquareAttacked(board, row, 2, enemy(color))) moves.push({ fromR: r, fromC: c, toR: row, toC: 2, castle: "Q" });
+        }
+      }
+      return moves;
+    }
+
+    function applyMoveToBoard(board, move, promoPiece = "Q") {
+      const nb = cloneBoard(board), moving = nb[move.fromR][move.fromC];
+      nb[move.fromR][move.fromC] = null;
+      if (move.enPassant) nb[move.fromR][move.toC] = null;
+      if (move.castle === "K") { nb[move.toR][5] = nb[move.toR][7]; nb[move.toR][7] = null; }
+      if (move.castle === "Q") { nb[move.toR][3] = nb[move.toR][0]; nb[move.toR][0] = null; }
+      nb[move.toR][move.toC] = move.promo ? moving[0] + promoPiece : moving;
+      return nb;
+    }
+
+    const getLegalMovesForSquare = (r, c) => {
+      const p = game.board[r][c];
+      if (!p || p[0] !== game.turn) return [];
+      return getPseudoMoves(game.board, r, c, game.enPassant, game.castling).filter((m) => !isInCheck(applyMoveToBoard(game.board, m), p[0]));
+    };
+
+    const getAllLegalMoves = (color) => {
+      const all = [];
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+        const p = game.board[r][c];
+        if (p && p[0] === color) all.push(...getPseudoMoves(game.board, r, c, game.enPassant, game.castling).filter((m) => !isInCheck(applyMoveToBoard(game.board, m), color)));
+      }
+      return all;
+    };
+
+    function getPositionKey(board, turn, castling, enPassant) {
+      const rows = board.map((r) => r.map((p) => p || ".").join("")).join("/");
+      const cRights = [castling.wK ? "K" : "", castling.wQ ? "Q" : "", castling.bK ? "k" : "", castling.bQ ? "q" : ""].join("") || "-";
+      const ep = enPassant ? `${enPassant.r},${enPassant.c}` : "-";
+      return `${rows}|${turn}|${cRights}|${ep}`;
+    }
+
+    function hasInsufficientMaterial(board) {
+      const pieces = [];
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+        const p = board[r][c];
+        if (p && p[1] !== "K") pieces.push({ type: p[1], r, c });
+      }
+      if (!pieces.length) return true;
+      if (pieces.length === 1 && (pieces[0].type === "N" || pieces[0].type === "B")) return true;
+      if (pieces.length === 2 && pieces[0].type === "B" && pieces[1].type === "B") {
+        if (((pieces[0].r + pieces[0].c) % 2) === ((pieces[1].r + pieces[1].c) % 2)) return true;
+      }
+      return false;
+    }
+
+    function registerPositionAndCheckDraws() {
+      const key = getPositionKey(game.board, game.turn, game.castling, game.enPassant);
+      game.positionCounts[key] = (game.positionCounts[key] || 0) + 1;
+      if (game.positionCounts[key] >= 3) { game.gameOver = true; game.drawReason = "Tablas por triple repetición"; return; }
+      if (game.halfmoveClock >= 100) { game.gameOver = true; game.drawReason = "Tablas por regla de los 50 movimientos"; return; }
+      if (hasInsufficientMaterial(game.board)) { game.gameOver = true; game.drawReason = "Tablas por material insuficiente"; }
+    }
+
+    function finalizeMove(move, promoPiece = "Q", fromRemote = false) {
+      const moving = game.board[move.fromR][move.fromC];
+      const captured = game.board[move.toR][move.toC] || (move.enPassant ? "eP" : null);
+      game.board = applyMoveToBoard(game.board, move, promoPiece);
+
+      if (moving === "wK") { game.castling.wK = false; game.castling.wQ = false; }
+      if (moving === "bK") { game.castling.bK = false; game.castling.bQ = false; }
+      const clearRook = (r, c) => {
+        if (r === 7 && c === 0) game.castling.wQ = false;
+        if (r === 7 && c === 7) game.castling.wK = false;
+        if (r === 0 && c === 0) game.castling.bQ = false;
+        if (r === 0 && c === 7) game.castling.bK = false;
+      };
+      clearRook(move.fromR, move.fromC); clearRook(move.toR, move.toC);
+
+      game.enPassant = move.doublePawn ? { r: (move.fromR + move.toR) / 2, c: move.fromC } : null;
+      game.halfmoveClock = (captured || moving[1] === "P") ? 0 : game.halfmoveClock + 1;
+
+      if (!fromRemote) {
+        if (captured) unlock("first_capture");
+        if (moving[1] === "N" && captured) unlock("lightning_knight");
+        if (move.promo) unlock("star_promotion");
+        if (move.castle) unlock("star_castle");
+      }
+
+      game.lastMove = { fromR: move.fromR, fromC: move.fromC, toR: move.toR, toC: move.toC };
+      game.turn = enemy(game.turn);
+      game.selected = null; game.legalTargets = []; game.moveSeq += 1;
+
+      const checkedNow = isInCheck(game.board, game.turn);
+      if (getAllLegalMoves(game.turn).length === 0) {
+        game.gameOver = true;
+        if (checkedNow) {
+          game.drawReason = null;
+          if (!fromRemote) { unlock("first_checkmate"); profile.wins = (profile.wins || 0) + 1; syncProfileCloud().catch(() => {}); }
+        } else {
+          game.drawReason = "Tablas por ahogado";
+        }
+        SFX.play("end");
+      } else {
+        registerPositionAndCheckDraws();
+        if (game.gameOver) SFX.play("end");
+        else if (checkedNow) SFX.play("check");
+        else if (move.promo) SFX.play("promote");
+        else if (move.castle) SFX.play("castle");
+        else if (captured) SFX.play("capture");
+        else SFX.play("move");
+      }
+
+      render();
+      if (!fromRemote && document.getElementById("modeSelect").value === "invite" && roomCode && fbCtx) {
+        fbCtx.update(fbCtx.ref(fbCtx.db, `star_chess_rooms/${roomCode}`), {
+          moveSeq: game.moveSeq,
+          lastMove: { fromR: move.fromR, fromC: move.fromC, toR: move.toR, toC: move.toC, promoPiece }
+        }).catch(() => {});
+      }
+      if (!game.gameOver && document.getElementById("modeSelect").value === "bot" && game.turn === "b") {
+        setTimeout(botMove, 260);
+      }
+    }
+
+function openPromotionModal(move, color) {
+      const modal = document.getElementById("promoModal"), box = document.getElementById("promoOptions");
+      box.innerHTML = "";
+      for (const type of ["Q", "R", "B", "N"]) {
+        const btn = document.createElement("button");
+        btn.className = "promo-btn";
+        btn.innerHTML = getPieceSVG(color + type);
+        btn.onclick = () => { modal.classList.remove("open"); finalizeMove(move, type); };
+        box.appendChild(btn);
+      }
+      modal.classList.add("open");
+    }
+
+    function onSquareClick(r, c) {
+      if (game.gameOver) return;
+      const mode = document.getElementById("modeSelect").value;
+      if (mode === "bot" && game.turn === "b") return;
+      if (mode === "invite" && (!roomCode || game.turn !== myColor)) return;
+      const move = game.legalTargets.find((m) => m.toR === r && m.toC === c);
+      if (move) return move.promo ? openPromotionModal(move, game.turn) : finalizeMove(move, "Q");
+      const p = game.board[r][c];
+      game.selected = (p && p[0] === game.turn) ? { r, c } : null;
+      game.legalTargets = game.selected ? getLegalMovesForSquare(r, c) : [];
+      render();
+    }
+
+    function botMove() {
+      const legal = getAllLegalMoves("b");
+      if (!legal.length) return;
+      const val = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 100 };
+      legal.sort((a, b) => ((game.board[b.toR][b.toC] ? val[game.board[b.toR][b.toC][1]] * 10 : 0) + Math.random() * 2)
+        - ((game.board[a.toR][a.toC] ? val[game.board[a.toR][a.toC][1]] * 10 : 0) + Math.random() * 2));
+      finalizeMove(legal[0], "Q");
+    }
+
+    // --- Chat + P2P ---
+    function appendMessage(msg, playSound = false) {
+      if (!msg || !msg.id || seenMsgIds.has(msg.id)) return;
+      seenMsgIds.add(msg.id);
+      messages.push(msg);
+      if (messages.length > 120) messages = messages.slice(-120);
+
+      const box = document.getElementById("chatBox");
+      const el = document.createElement("div");
+      const isMine = msg.senderId === (authUid || profile.uid);
+      el.className = "msg" + (isMine ? " mine" : "");
+
+      const meta = document.createElement("div");
+      meta.className = "msg-meta";
+      meta.textContent = `${msg.badge || "☾★"} ${msg.alias || "Jugador"} · ${msg.via || "Local"}`;
+
+      const body = document.createElement("div");
+      body.textContent = msg.text;
+
+      el.append(meta, body);
+      box.appendChild(el);
+      box.scrollTop = box.scrollHeight;
+
+      if (playSound && !isMine) SFX.play("chat");
+    }
+
+    function updateP2PStatus() {
+      const channel = roomCode ? `Sala ${roomCode}` : "Comunidad";
+      const p2pState = p2pConnected ? "P2P: directo" : (pc ? "P2P: enlazando" : "P2P: listo");
+      document.getElementById("p2pStatus").textContent = `Canal: ${channel} · ${p2pState}`;
+    }
+
+    function createPeerConnection(role) {
+      p2pRole = role;
+      pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+      const attachChannel = (ch) => {
+        dc = ch;
+        dc.onopen = () => { p2pConnected = true; updateP2PStatus(); appendMessage({ id: "sys-" + Date.now(), alias: "Sistema", badge: "⚡", text: "Canal P2P directo conectado.", via: "P2P" }); };
+        dc.onclose = () => { p2pConnected = false; updateP2PStatus(); };
+        dc.onmessage = (ev) => {
+          try { appendMessage({ ...JSON.parse(ev.data), via: "P2P" }, true); } catch {}
+        };
+      };
+      if (role === "offer") attachChannel(pc.createDataChannel("star_chat"));
+      else pc.ondatachannel = (ev) => attachChannel(ev.channel);
+      return pc;
+    }
+
+    async function waitIceComplete(conn) {
+      if (conn.iceGatheringState === "complete") return conn.localDescription;
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 1800);
+        conn.onicegatheringstatechange = () => {
+          if (conn.iceGatheringState === "complete") { clearTimeout(timer); resolve(); }
+        };
+      });
+      return conn.localDescription;
+    }
+
+    function openP2PModal(mode) {
+      document.getElementById("p2pModalTitle").textContent = mode === "offer" ? "Crear oferta P2P" : "Responder oferta P2P";
+      document.getElementById("p2pLocalSdp").value = "";
+      document.getElementById("p2pRemoteSdp").value = "";
+      document.getElementById("p2pModal").dataset.mode = mode;
+      document.getElementById("p2pModal").classList.add("open");
+
+      if (mode === "offer") {
+        const conn = createPeerConnection("offer");
+        conn.createOffer().then((o) => conn.setLocalDescription(o)).then(() => waitIceComplete(conn)).then((desc) => {
+          document.getElementById("p2pLocalSdp").value = JSON.stringify(desc);
+        }).catch(() => {});
+      }
+    }
+
+    async function sendChatMessage(text) {
+      const msg = {
+        id: `${authUid || profile.uid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        senderId: authUid || profile.uid,
+        alias: profile.alias,
+        badge: profile.badge,
+        text,
+        ts: Date.now()
+      };
+
+      if (dc && dc.readyState === "open") {
+        dc.send(JSON.stringify(msg));
+        appendMessage({ ...msg, via: "P2P" }, false);
+        return;
+      }
+      if (fbCtx && authUid) {
+        const path = roomCode ? `star_chess_chats/${roomCode}` : "star_chess_community_chat";
+        await fbCtx.push(fbCtx.ref(fbCtx.db, path), msg);
+        return;
+      }
+      bc?.postMessage(msg);
+      appendMessage({ ...msg, via: "Local" }, false);
+    }
+
+    function renderBoard() {
+      const boardEl = document.getElementById("board");
+      boardEl.innerHTML = "";
+      const checked = isInCheck(game.board, game.turn);
+      const kingPos = checked ? findKing(game.board, game.turn) : null;
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+        const sq = document.createElement("div");
+        sq.className = `sq ${(r + c) % 2 === 0 ? "light" : "dark"}`;
+        if (game.lastMove && ((game.lastMove.fromR === r && game.lastMove.fromC === c) || (game.lastMove.toR === r && game.lastMove.toC === c))) sq.classList.add("last");
+        if (game.selected && game.selected.r === r && game.selected.c === c) sq.classList.add("selected");
+        if (kingPos && kingPos.r === r && kingPos.c === c) sq.classList.add("in-check");
+        if (game.legalTargets.some((m) => m.toR === r && m.toC === c)) {
+          sq.classList.add("legal");
+          if (game.board[r][c]) sq.classList.add("has-piece");
+        }
+        const piece = game.board[r][c];
+        if (piece) sq.innerHTML = getPieceSVG(piece);
+        sq.onclick = () => onSquareClick(r, c);
+        boardEl.appendChild(sq);
+      }
+      document.getElementById("statusText").textContent = game.gameOver
+        ? (game.drawReason || `¡Jaque Mate! Ganan ${game.turn === "w" ? "Negras" : "Blancas"}`)
+        : (checked ? `¡Jaque! Turno: ${game.turn === "w" ? "Blancas" : "Negras"}` : `Turno: ${game.turn === "w" ? "Blancas" : "Negras"}`);
+      document.getElementById("subStatus").textContent = `Logros: ${profile.achievements.length} · Pts: ${calcPoints(profile)}`;
+      document.getElementById("roomLabel").textContent = roomCode ? `Sala: ${roomCode}` : "Sin sala activa";
+      updateP2PStatus();
+    }
+
+function renderLists() {
+      const lobbyEl = document.getElementById("lobbyList");
+      lobbyEl.innerHTML = lobby.length ? lobby.map((item) => `
+        <div class="card-row">
+          <div><strong>${item.hostBadge || "☾★"} ${item.hostAlias || "Jugador"}</strong><div class="muted">Sala ${item.roomCode}</div></div>
+          <button class="primary" data-join="${item.roomCode}">Unirse</button>
+        </div>
+      `).join("") : `<div class="muted">No hay salas abiertas en este momento.</div>`;
+      lobbyEl.querySelectorAll("[data-join]").forEach((btn) => (btn.onclick = () => { subscribeRoom(btn.dataset.join); switchTab("boardView"); }));
+
+      const merged = [...ranking];
+      if (!merged.some((x) => x.uid === (authUid || profile.uid))) merged.push({ ...profile, points: calcPoints(profile) });
+      merged.sort((a, b) => (b.points || 0) - (a.points || 0));
+      document.getElementById("rankingList").innerHTML = merged.map((p, i) => `
+        <div class="card-row">
+          <div><strong>#${i + 1} ${p.badge || "☾★"} ${p.alias || "Jugador"}</strong><div class="muted">Logros: ${(p.achievements || []).length} · Victorias: ${p.wins || 0}</div></div>
+          <span class="pill">${p.points || 0} pts</span>
+        </div>
+      `).join("");
+    }
+
+    function render() { renderBoard(); renderLists(); }
+
+    function switchTab(id) {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === id));
+      document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === id));
+    }
+
+    function bindChatStream() {
+      if (chatUnsub) { chatUnsub(); chatUnsub = null; }
+      messages = []; seenMsgIds.clear(); document.getElementById("chatBox").innerHTML = "";
+      if (!fbCtx || !authUid) return;
+      const path = roomCode ? `star_chess_chats/${roomCode}` : "star_chess_community_chat";
+      const r = fbCtx.ref(fbCtx.db, path);
+      const cb = (s) => {
+        const list = Object.values(s.val() || {}).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        list.forEach((m) => appendMessage({ ...m, via: roomCode ? "Sala" : "Comunidad" }, true));
+      };
+      fbCtx.onValue(r, cb);
+      chatUnsub = () => fbCtx.off(r, "value", cb);
+    }
+
+    async function initOnlineSilently() {
+      if (!SERVER_CONFIG.apiKey || !SERVER_CONFIG.databaseURL) { bindChatStream(); return; }
+      try {
+        const [{ initializeApp, getApps }, dbMod, authMod] = await Promise.all([
+          import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"),
+          import("https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js"),
+          import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js")
+        ]);
+        const app = getApps()[0] || initializeApp(SERVER_CONFIG);
+        const cred = await authMod.signInAnonymously(authMod.getAuth(app));
+        authUid = cred.user.uid;
+        fbCtx = { db: dbMod.getDatabase(app), ...dbMod };
+        document.getElementById("netPill").textContent = "En línea";
+        fbCtx.onValue(fbCtx.ref(fbCtx.db, "star_chess_lobby"), (s) => { lobby = Object.values(s.val() || {}).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); renderLists(); });
+        fbCtx.onValue(fbCtx.ref(fbCtx.db, "star_chess_profiles"), (s) => { ranking = Object.entries(s.val() || {}).map(([id, v]) => ({ uid: id, ...v })); renderLists(); });
+        await syncProfileCloud();
+        bindChatStream();
+      } catch { document.getElementById("netPill").textContent = "Modo local"; bindChatStream(); }
+    }
+
+    async function subscribeRoom(code) {
+      if (!fbCtx || !authUid) return alert("Las salas en línea no están activas en este despliegue.");
+      code = code.trim().toUpperCase();
+      roomCode = code;
+      document.getElementById("modeSelect").value = "invite";
+      const roomRef = fbCtx.ref(fbCtx.db, `star_chess_rooms/${code}`);
+      const snap = await fbCtx.get(roomRef);
+      if (!snap.exists()) { myColor = "w"; await fbCtx.set(roomRef, { hostUid: authUid, guestUid: null, moveSeq: 0, lastMove: null, createdAt: Date.now() }); }
+      else {
+        const d = snap.val();
+        if (d.hostUid === authUid) myColor = "w";
+        else if (!d.guestUid || d.guestUid === authUid) { myColor = "b"; await fbCtx.update(roomRef, { guestUid: authUid }); }
+        else myColor = null;
+      }
+      fbCtx.onValue(roomRef, (s) => {
+        const d = s.val();
+        if (!d || !d.lastMove || Number(d.moveSeq || 0) <= game.moveSeq) return;
+        const m = d.lastMove;
+        const legal = getLegalMovesForSquare(m.fromR, m.fromC).find((x) => x.toR === m.toR && x.toC === m.toC);
+        if (legal) finalizeMove(legal, m.promoPiece || "Q", true);
+      });
+      bindChatStream();
+      render();
+    }
+
+    if (bc) bc.onmessage = (ev) => { if (!fbCtx) appendMessage({ ...ev.data, via: "Pestaña" }, true); };
+
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+      const swCode = `const C="star-chess-v2";self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(["./"]))));self.addEventListener("fetch",e=>{if(e.request.method==="GET")e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).catch(()=>r)))});`;
+      const swUrl = URL.createObjectURL(new Blob([swCode], { type: "application/javascript" }));
+      window.addEventListener("load", () => navigator.serviceWorker.register(swUrl).catch(() => {}));
+    }
+
+    document.getElementById("sfxBtn").onclick = (e) => { e.target.textContent = SFX.toggle() ? "SFX: ON" : "SFX: OFF"; };
+    document.querySelectorAll(".tab-btn").forEach((b) => (b.onclick = () => switchTab(b.dataset.tab)));
+    document.getElementById("themeSelect").onchange = (e) => { document.documentElement.dataset.theme = e.target.value; };
+    document.getElementById("inviteBtn").onclick = async () => {
+      const code = "STAR-" + Math.random().toString(36).slice(2, 7).toUpperCase();
+      const url = `${location.origin}${location.pathname}?sala=${code}`;
+      navigator.clipboard?.writeText(url).catch(() => {});
+      await subscribeRoom(code);
+      alert(`Sala ${code} lista. Enlace copiado:\n${url}`);
+    };
+    document.getElementById("publishLobbyBtn").onclick = async () => {
+      if (!fbCtx || !authUid) return alert("No hay conexión de comunidad activa.");
+      const code = roomCode || ("STAR-" + Math.random().toString(36).slice(2, 7).toUpperCase());
+      if (!roomCode) await subscribeRoom(code);
+      await fbCtx.set(fbCtx.ref(fbCtx.db, `star_chess_lobby/${code}`), { roomCode: code, hostUid: authUid, hostAlias: profile.alias, hostBadge: profile.badge, createdAt: Date.now() });
+    };
+    document.getElementById("resetBtn").onclick = () => { game = freshGameState(); document.getElementById("promoModal").classList.remove("open"); render(); };
+    document.getElementById("openProfileBtn").onclick = () => { document.getElementById("profileAlias").value = profile.alias; document.getElementById("profileBadge").value = profile.badge; document.getElementById("profileModal").classList.add("open"); };
+    document.getElementById("profileCancelBtn").onclick = () => document.getElementById("profileModal").classList.remove("open");
+    document.getElementById("profileSaveBtn").onclick = async () => { profile.alias = document.getElementById("profileAlias").value.trim() || "Invitado"; profile.badge = document.getElementById("profileBadge").value; await syncProfileCloud(); document.getElementById("profileModal").classList.remove("open"); render(); };
+
+    document.getElementById("chatForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("chatInput");
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      await sendChatMessage(text);
+    };
+    document.getElementById("p2pOfferBtn").onclick = () => openP2PModal("offer");
+    document.getElementById("p2pAnswerBtn").onclick = () => openP2PModal("answer");
+    document.getElementById("p2pCloseBtn").onclick = () => document.getElementById("p2pModal").classList.remove("open");
+    document.getElementById("p2pCopyBtn").onclick = () => {
+      const val = document.getElementById("p2pLocalSdp").value;
+      if (val) navigator.clipboard?.writeText(val).catch(() => {});
+    };
+    document.getElementById("p2pApplyBtn").onclick = async () => {
+      const mode = document.getElementById("p2pModal").dataset.mode;
+      const raw = document.getElementById("p2pRemoteSdp").value.trim();
+      if (!raw) return;
+      try {
+        const remoteDesc = JSON.parse(raw);
+        if (mode === "offer" && pc) {
+          await pc.setRemoteDescription(remoteDesc);
+        } else {
+          const conn = createPeerConnection("answer");
+          await conn.setRemoteDescription(remoteDesc);
+          const ans = await conn.createAnswer();
+          await conn.setLocalDescription(ans);
+          const full = await waitIceComplete(conn);
+          document.getElementById("p2pLocalSdp").value = JSON.stringify(full);
+          return;
+        }
+        document.getElementById("p2pModal").classList.remove("open");
+      } catch { alert("SDP inválido."); }
+    };
+
+    document.getElementById("sfxBtn").textContent = SFX.isEnabled() ? "SFX: ON" : "SFX: OFF";
+    saveProfileLocal();
+    const initialRoom = new URLSearchParams(location.search).get("sala");
+    initOnlineSilently().then(() => { if (initialRoom) subscribeRoom(initialRoom); render(); });
+  </script>
+</body>
+</html>
